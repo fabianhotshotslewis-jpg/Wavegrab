@@ -327,7 +327,10 @@ h+=r.groups.map((g,gi)=>`<div class="grp"><div class="gh"><span>${esc(g.why||'Co
 if(r.groups.length||r.all.length)h+=`<div class="stick row">${r.groups.length?`<button class="pri" id="sDel">Move ${extra} extra cop${extra===1?'y':'ies'} to Recycle Bin</button>`:''}<button id="sArr">Sort songs into artist folders</button><button id="sAgain">Check other folders</button></div>`;
 $('sRes').innerHTML=h;
 if($('sDel'))$('sDel').onclick=sortRemove;$('sArr').onclick=sortArrange;$('sAgain').onclick=()=>$('sDrop').click()}
-$('sRes').addEventListener('change',e=>{const t=e.target;if(t.dataset.g==null)return;const g=SORT.groups[+t.dataset.g];g.keepSel=g.items[+t.dataset.s].file;drawSort()});
+$('sRes').addEventListener('change',e=>{const t=e.target;if(t.dataset.g==null)return;const g=SORT.groups[+t.dataset.g];g.keepSel=g.items[+t.dataset.s].file;
+// change only this group's labels and the totals, so the list stays exactly where it is
+t.closest('.grp').querySelectorAll('.cp').forEach(row=>{const inp=row.querySelector('input'),k=inp.checked,tag=row.querySelector('.tag');tag.className='tag '+(k?'k':'x');tag.textContent=k?'KEEP':'REMOVE'});
+const bytes=SORT.groups.reduce((n,x)=>n+x.items.filter(i=>i.file!==x.keepSel).reduce((a,i)=>a+i.size,0),0);const sb=document.querySelectorAll('.sum b');if(sb[3])sb[3].textContent=fmtB(bytes)});
 $('sRes').addEventListener('click',e=>{const b=e.target.closest('button[data-play],button[data-show]');if(!b)return;e.preventDefault();const[gi,si]=(b.dataset.play||b.dataset.show).split(':').map(Number);const s=SORT.groups[gi].items[si];
 if(b.dataset.show!=null){WG.showFile(s.file);return}
 if(player&&player.dataset.f===s.file){player.pause();player=null;b.textContent='▶';return}
