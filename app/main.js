@@ -49,7 +49,7 @@ async function ensureEngine(send) {
 }
 
 function create() {
-  win = new BrowserWindow({ width: 980, height: 760, minWidth: 560, minHeight: 520, title: 'WAVEGRAB', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#0b1020',
+  win = new BrowserWindow({ width: 980, height: 760, minWidth: 560, minHeight: 520, title: 'WAVEGRAB', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#1a0f2e',
     webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') } });
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'index.html'), process.env.WG_TEST ? { hash: 'test' } : undefined);
