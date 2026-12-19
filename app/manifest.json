@@ -1,0 +1,15 @@
+{
+ "version": "1.4.0",
+ "minShell": "1.4.0",
+ "files": {
+  "main.js": "ef21cca5653cf0ad9946870f69ef8a0dfc8b220b6344dadfe0a91d3bf9417a9d",
+  "preload.js": "317e918d0b11489c9d6534a52e3e8ead61ddd341009dd86e3c0f033172d92f75",
+  "index.html": "4a8b698e23e42a1dc42526ccb31b99a670d9adf4a6ff88df1c0cc341c6e4bf56",
+  "split.js": "72b2c0e2554293cfa037cd3baae2499e9e54e0085daa3d6e18b9e20f519f5d1c",
+  "sorter.js": "e71ca0bfab503d063b8e063c0df2f410fbfbbbad66970020a12ba825bd9d2103",
+  "genre.js": "93e56e1162e01c45f13e0832ae541b9b89c21c8dc068bfec736844c23f278bc4",
+  "updater.js": "d8978adc3b0224cd7958feec446534c125ea24f9526f644bb9b1c410ae226711",
+  "icon.png": "5f982832b1d8ffe15c7bef31a0dda38aea46e223aff93d03fc86dd5aa7907e39",
+  "package.json": "ce364679df14a8cdfb95cf4cd2c0b3c7966d9b00669a0cebd535dca6145ad1bd"
+ }
+}

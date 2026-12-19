@@ -1,0 +1,40 @@
+{
+  "name": "wavegrab",
+  "productName": "WAVEGRAB",
+  "version": "1.4.0",
+  "description": "Download DJ mixes and audio from SoundCloud and other sites",
+  "author": "Fabian Lewis",
+  "main": "boot.js",
+  "build": {
+    "appId": "com.fabianlewis.wavegrab",
+    "productName": "WAVEGRAB",
+    "files": [
+      "updater.js",
+      "boot.js",
+      "main.js",
+      "genre.js",
+      "sorter.js",
+      "split.js",
+      "preload.js",
+      "index.html",
+      "icon.png",
+      "node_modules/@ffmpeg-installer/win32-x64/**"
+    ],
+    "asarUnpack": [
+      "node_modules/@ffmpeg-installer/**"
+    ],
+    "win": {
+      "target": "dir",
+      "icon": "icon.png",
+      "signAndEditExecutable": false
+    }
+  },
+  "dependencies": {
+    "@ffmpeg-installer/win32-x64": "4.1.0"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8",
+    "@ffmpeg-installer/linux-x64": "4.1.0"
+  }
+}
