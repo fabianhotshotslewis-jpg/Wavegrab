@@ -1,7 +1,7 @@
 {
   "name": "wavegrab",
   "productName": "WAVEGRAB",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Download DJ mixes and audio from SoundCloud and other sites",
   "author": "Fabian Lewis",
   "main": "boot.js",
@@ -9,6 +9,7 @@
     "appId": "com.fabianlewis.wavegrab",
     "productName": "WAVEGRAB",
     "files": [
+      "sorter-worker.js",
       "updater.js",
       "boot.js",
       "main.js",

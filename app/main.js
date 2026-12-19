@@ -289,13 +289,24 @@ ipcMain.handle('convert', async (e, job) => {
 // ---------- song sorter ----------
 let sortCancel = false;
 ipcMain.handle('sort-pick', async () => { const r = await dialog.showOpenDialog(win, { title: 'Choose music folders', properties: ['openDirectory', 'multiSelections'] }); return r.canceled ? [] : r.filePaths; });
+let sortWorker = null;
 ipcMain.handle('sort-scan', async (e, paths) => {
   sortCancel = false;
-  let last = 0;
-  const r = await sorter.scan(ffmpegPath(), paths, (d, n) => { const now = Date.now(); if (now - last > 150 || d === n) { last = now; send('sort-progress', { done: d, total: n }); } }, () => sortCancel);
-  return r;
+  if (sortWorker) { try { sortWorker.terminate(); } catch (er) {} }
+  const { Worker } = require('worker_threads');
+  return new Promise((resolve) => {
+    let last = 0;
+    const w = sortWorker = new Worker(path.join(__dirname, 'sorter-worker.js'), { workerData: { ff: ffmpegPath(), paths } });
+    w.on('message', (m) => {
+      if (m.type === 'progress') { const now = Date.now(); if (now - last > 200 || m.done === m.total) { last = now; send('sort-progress', m); } }
+      else if (m.type === 'done') { sortWorker = null; w.terminate(); const r = m.result || {};
+        if (r.groups) { try { new Notification({ title: 'WAVEGRAB: song check complete', body: r.groups.length ? `${r.groups.length} songs have copies. Open WAVEGRAB to review and clean up.` : `All ${r.scanned} songs are different. Nothing to remove.` }).show(); } catch (er) {} }
+        resolve(r); }
+    });
+    w.on('error', (er) => { sortWorker = null; resolve({ error: String(er.message || er) }); });
+  });
 });
-ipcMain.handle('sort-cancel', () => { sortCancel = true; return true; });
+ipcMain.handle('sort-cancel', () => { sortCancel = true; if (sortWorker) sortWorker.postMessage('cancel'); return true; });
 ipcMain.handle('sort-remove', async (e, files) => {
   let removed = 0, freed = 0; const failed = [];
   for (const f of files) {

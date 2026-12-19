@@ -98,20 +98,23 @@ async function fingerprint(ff, file, dur) {
   return F;
 }
 /** 0 = the same sound, around 1 = unrelated (1 minus correlation at the best alignment). */
+function corrAt(a, b, off) {
+  const na = a.length / BANDS, nb = b.length / BANDS;
+  const s0 = Math.max(0, -off), s1 = Math.min(na, nb - off);
+  if (s1 - s0 < 150) return -1;
+  let sum = 0;
+  for (let i = s0 * BANDS, j = (s0 + off) * BANDS, e = s1 * BANDS; i < e; i++, j++) sum += a[i] * b[j];
+  return sum / ((s1 - s0) * BANDS);
+}
 function fpDistance(a, b) {
   if (!a || !b) return 1;
-  const na = a.length / BANDS, nb = b.length / BANDS;
-  let best = -1;
-  for (let off = -40; off <= 40; off++) {
-    let sum = 0, n = 0;
-    const s0 = Math.max(0, -off), s1 = Math.min(na, nb - off);
-    if (s1 - s0 < 150) continue;
-    for (let i = s0 * BANDS, j = (s0 + off) * BANDS, e = s1 * BANDS; i < e; i++, j++) sum += a[i] * b[j];
-    n = (s1 - s0) * BANDS;
-    best = Math.max(best, sum / n);
-  }
+  let best = -1, at = 0;
+  for (let off = -40; off <= 40; off += 4) { const c = corrAt(a, b, off); if (c > best) { best = c; at = off; } }
+  if (best < 0.15) return 1 - best;   // clearly different songs: no need to look closer
+  for (let off = at - 3; off <= at + 3; off++) { const c = corrAt(a, b, off); if (c > best) best = c; }
   return 1 - best;
 }
+
 // ---------- names ----------
 const JUNK = /\b(official|music|video|audio|lyrics?|lyric video|visuali[sz]er|hd|hq|4k|explicit|clean|dirty|radio edit|full song|prod\.?.*|\d{3}\s?kbps|mp3|m4a|wav)\b/gi;
 function normName(s) {
@@ -157,6 +160,7 @@ async function scan(ff, paths, onProgress, isCancelled) {
         songs.push({ file: f, name: path.basename(f), folder: path.dirname(f), size, ...info, key: songKey(f, info), fp });
       }
       onProgress && onProgress(++done, files.length, 'Listening');
+      if (done % 20 === 0) await new Promise((r) => setImmediate(r));
     }
   };
   await Promise.all([worker(), worker(), worker()]);
@@ -173,6 +177,8 @@ async function scan(ff, paths, onProgress, isCancelled) {
   const join = (a, b, w) => { const ra = find(a), rb = find(b); if (ra !== rb) { parent[rb] = ra; why[ra] = why[ra] || w; } };
   const order = songs.map((_, i) => i).sort((a, b) => songs[a].dur - songs[b].dur);
   for (let x = 0; x < order.length; x++) {
+    if (isCancelled && isCancelled()) return { cancelled: true };
+    if (onProgress && x % 25 === 0) onProgress(x, order.length, 'Comparing');
     const a = songs[order[x]];
     for (let y = x + 1; y < order.length; y++) {
       const b = songs[order[y]];

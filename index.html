@@ -105,6 +105,15 @@ main{overflow:auto;padding:26px 30px 40px}
 .empty{color:var(--mut);text-align:center;padding:20px;border:1px dashed var(--line);border-radius:12px;font-size:14px}
 /* sorter */
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}.sum div{background:var(--card2);border:1px solid var(--line);border-top:4px solid var(--sc);border-radius:12px;padding:12px 14px}.sum div:nth-child(1){--sc:var(--teal)}.sum div:nth-child(2){--sc:var(--violet)}.sum div:nth-child(3){--sc:var(--pink)}.sum div:nth-child(4){--sc:var(--sun)}.sum b{color:var(--sc)}.sum b{display:block;font-size:24px}.sum span{color:var(--mut);font-size:12.5px}
+.sstep{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.sstep span{flex:1;min-width:130px;padding:10px 12px;border-radius:12px;background:#170b2b;border:1px solid var(--line);font-size:13px;color:var(--mut);font-weight:700}
+.sstep span i{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--line);color:var(--ink);font-style:normal;margin-right:6px;font-size:12px}
+.sstep span.now{background:var(--violet);border-color:var(--violet);color:#fff}.sstep span.now i{background:#fff;color:var(--violet)}
+.sstep span.did{color:var(--ok);border-color:#2fe08a88}.sstep span.did i{background:var(--ok);color:#06210f}
+.note{border-radius:12px;padding:14px 16px;margin-top:12px;font-size:14.5px;border:2px solid}
+.note b.big{display:block;font-size:17px;margin-bottom:4px}
+.note.good{background:#123d2c;border-color:var(--ok);color:#eafff3}.note.info{background:#2d1b52;border-color:var(--violet);color:#f3eaff}
+.note ol{margin:6px 0 0 18px;padding:0}.note li{margin:3px 0}
 .grp{background:var(--card2);border:1px solid var(--line);border-left:5px solid var(--violet);border-radius:12px;padding:10px 12px;margin-top:10px}
 .grp .gh{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#c58bff;font-weight:800;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
 .cp{display:flex;align-items:center;gap:10px;padding:8px 4px;border-top:1px solid var(--line);cursor:pointer}.cp:first-of-type{border-top:0}
@@ -167,6 +176,7 @@ footer{color:#b49bd4;font-size:12px;text-align:center;margin-top:10px}
 <div class="page hide" id="p-so">
 <div class="ph"><h1>Song sorter</h1><p>Add your music folders. WAVEGRAB listens to every song, finds the copies, even when the names or quality differ, and keeps the best one of each.</p></div>
 <section class="card" id="sorter">
+<div class="sstep" id="sStep"><span id="ss1"><i>1</i>Add folders</span><span id="ss2"><i>2</i>Listen to songs</span><span id="ss3"><i>3</i>Compare</span><span id="ss4"><i>4</i>Review &amp; clean up</span></div>
 <div id="sDrop" class="drop" tabindex="0" role="button" aria-label="Choose music folders to check"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><b>Drop music folders or songs here</b><span>or click to choose folders · MP3, M4A, WAV, FLAC and more</span></div>
 <div id="sRun" class="hide" style="margin-top:14px"><div class="go" style="margin:0"><div style="flex:1"><div id="sRunT">Listening to your songs…</div><div class="bar"><i id="sBar"></i></div></div><button id="sStop">Stop</button></div></div>
 <div id="sRes"></div>
@@ -297,15 +307,22 @@ let SORT=null,SBASE=null,player=null;
 $('sDrop').onclick=async()=>{const f=await WG.sortPick();if(f.length)sortScan(f)};
 $('sDrop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('sDrop').click()}};
 $('sStop').onclick=()=>WG.sortCancel();
-WG.on('sort-progress',d=>{$('sRunT').textContent=d.total?`Listening to your songs: ${d.done} of ${d.total}`:'Looking for songs…';$('sBar').style.width=(d.total?d.done/d.total*100:0)+'%'});
-async function sortScan(paths){paths=paths.filter(Boolean);if(!paths.length)return;SBASE=paths[0];$('sRes').innerHTML='';$('sRun').classList.remove('hide');$('sBar').style.width='0';$('sRunT').textContent='Looking for songs…';$('sDrop').classList.add('hide');
+let sT0=0;
+function sStep(n){for(let i=1;i<=4;i++){const e=$('ss'+i);e.classList.toggle('now',i===n);e.classList.toggle('did',i<n)}}
+sStep(1);
+WG.on('sort-progress',d=>{if(d.total&&d.stage!=='Comparing'){sStep(2);if(d.done>3){const left=(Date.now()-sT0)/d.done*(d.total-d.done)/1000;$('sRunT').textContent=`Listening to your songs: ${d.done.toLocaleString()} of ${d.total.toLocaleString()} · about ${left>90?Math.round(left/60)+' min':Math.max(5,Math.round(left))+' sec'} left`;$('sBar').style.width=(d.done/d.total*100)+'%';return}}else if(d.stage==='Comparing')sStep(3);$('sRunT').textContent=!d.total?'Looking for songs…':d.stage==='Comparing'?`Comparing songs: ${d.done} of ${d.total}`:`Listening to your songs: ${d.done} of ${d.total}`;$('sBar').style.width=(d.total?d.done/d.total*100:0)+'%'});
+async function sortScan(paths){paths=paths.filter(Boolean);if(!paths.length)return;SBASE=paths[0];$('sRes').innerHTML='';$('sRun').classList.remove('hide');$('sBar').style.width='0';$('sRunT').textContent='Looking for songs…';$('sDrop').classList.add('hide');sT0=Date.now();sStep(2);
 const r=await WG.sortScan(paths);$('sRun').classList.add('hide');$('sDrop').classList.remove('hide');
+if(r.error){$('sRes').innerHTML=`<div class="empty" style="margin-top:12px">The check stopped with a problem: ${esc(r.error)}</div>`;return}
 if(r.cancelled){$('sRes').innerHTML='<div class="empty" style="margin-top:12px">Stopped. Nothing was changed.</div>';return}
 if(!r.scanned){$('sRes').innerHTML='<div class="empty" style="margin-top:12px">No songs found there. Choose a folder with MP3, M4A, WAV or FLAC files.</div>';return}
-r.groups.forEach(g=>g.keepSel=g.keep);SORT=r;drawSort()}
+r.groups.forEach(g=>g.keepSel=g.keep);SORT=r;SORT.took=(Date.now()-sT0)/1000;SORT.fresh=true;sStep(4);drawSort();$('sorter').scrollIntoView({block:'start'})}
 function drawSort(){const r=SORT;const extra=r.groups.reduce((n,g)=>n+g.items.length-1,0);const bytes=r.groups.reduce((n,g)=>n+g.items.filter(s=>s.file!==g.keepSel).reduce((a,s)=>a+s.size,0),0);
 let h=`<div class="sum"><div><b>${r.scanned.toLocaleString()}</b><span>songs checked</span></div><div><b>${r.groups.length}</b><span>songs with copies</span></div><div><b>${extra}</b><span>extra copies</span></div><div><b>${fmtB(bytes)}</b><span>space to free</span></div></div>`;
-if(!r.groups.length)h+='<div class="empty">No duplicates found. Your songs are all different.</div>';
+const took=r.took>=60?Math.round(r.took/60)+' min':Math.round(r.took||0)+' sec';
+if(r.cleaned)h=`<div class="note good"><b class="big">✔ Clean-up finished</b>${esc(r.cleaned)}<ol><li>Each song now has one copy in your folders.</li><li>The removed copies are in the Recycle Bin if you ever need one back.</li><li>Next, if you like: tap <b>Sort songs into artist folders</b> to tidy them by artist, or <b>Check other folders</b>.</li></ol></div>`+h;
+else if(!r.groups.length)h=`<div class="note good"><b class="big">✔ Check complete: no copies found</b>All ${r.scanned.toLocaleString()} songs are different (checked in ${took}). Nothing needs removing.<ol><li>Next, if you like: tap <b>Sort songs into artist folders</b>, or <b>Check other folders</b>.</li></ol></div>`+h;
+else h=`<div class="note info"><b class="big">✔ Check complete: ${r.groups.length.toLocaleString()} songs have copies</b>Checked ${r.scanned.toLocaleString()} songs in ${took}. Nothing has been changed yet.<ol><li>Look down the list. <b>KEEP</b> marks the best copy of each song; tick another copy if you'd rather keep that one. ▶ plays a copy.</li><li>When you're happy, tap <b>Move ${extra} extra cop${extra===1?'y':'ies'} to Recycle Bin</b> at the bottom.</li></ol></div>`+h;
 h+=r.groups.map((g,gi)=>`<div class="grp"><div class="gh"><span>${esc(g.why||'Copies of the same song')}</span><span>${g.items.length} copies</span></div>${g.items.map((s,si)=>{const k=s.file===g.keepSel;return`<label class="cp"><input type="radio" name="g${gi}" data-g="${gi}" data-s="${si}" ${k?'checked':''}><span class="tag ${k?'k':'x'}">${k?'KEEP':'REMOVE'}</span><div class="tx"><div class="n" title="${esc(s.name)}">${esc(s.name)}</div><div class="d" title="${esc(s.folder)}">${[s.codec.toUpperCase(),s.kbps?s.kbps+' kbps':'',dur(s.dur),fmtB(s.size)].filter(Boolean).join(' · ')} · ${esc(s.folder)}</div></div><button data-play="${gi}:${si}" aria-label="Play">▶</button><button data-show="${gi}:${si}">Show</button></label>`}).join('')}</div>`).join('');
 if(r.groups.length||r.all.length)h+=`<div class="stick row">${r.groups.length?`<button class="pri" id="sDel">Move ${extra} extra cop${extra===1?'y':'ies'} to Recycle Bin</button>`:''}<button id="sArr">Sort songs into artist folders</button><button id="sAgain">Check other folders</button></div>`;
 $('sRes').innerHTML=h;
@@ -318,10 +335,9 @@ if(player)player.pause();document.querySelectorAll('[data-play]').forEach(x=>x.t
 async function sortRemove(){if(player){player.pause();player=null}
 const files=SORT.groups.flatMap(g=>g.items.filter(s=>s.file!==g.keepSel).map(s=>s.file));if(!files.length)return;
 const b=$('sDel');b.disabled=true;b.textContent='Moving to Recycle Bin…';const r=await WG.sortRemove(files);
-const gone=new Set(files);SORT.all=SORT.all.filter(s=>!gone.has(s.file));SORT.groups=[];drawSort();
-$('sRes').insertAdjacentHTML('afterbegin',`<div class="empty" style="margin-top:12px;border-color:var(--ok);color:var(--ink)">Done: ${r.removed} extra cop${r.removed===1?'y':'ies'} moved to the Recycle Bin, ${fmtB(r.freed)} freed.${r.failed.length?' Couldn\'t move: '+esc(r.failed.slice(0,5).join(', '))+(r.failed.length>5?'…':''):''}</div>`)}
+const gone=new Set(files);SORT.all=SORT.all.filter(s=>!gone.has(s.file));SORT.groups=[];SORT.cleaned=`${r.removed} extra cop${r.removed===1?'y':'ies'} moved to the Recycle Bin and ${fmtB(r.freed)} freed.${r.failed.length?' These couldn\'t be moved (they may be open in another program): '+r.failed.slice(0,5).join(', ')+(r.failed.length>5?'…':''):''}`;drawSort();$('sorter').scrollIntoView({block:'start'})}
 async function sortArrange(){const base=SBASE;if(!confirm(`Move ${SORT.all.length} songs into a folder for each artist inside:\n${base}\n\nThe artist comes from each song's details, or from "Artist - Title" in the file name.`))return;
-const b=$('sArr');b.disabled=true;b.textContent='Sorting…';const r=await WG.sortArrange(SORT.all,base);b.textContent=`Sorted ${r.moved} songs`;WG.openFolder(base)}
+const b=$('sArr');b.disabled=true;b.textContent='Sorting…';const r=await WG.sortArrange(SORT.all,base);b.textContent=`Sorted ${r.moved} songs`;SORT.cleaned=(SORT.cleaned?SORT.cleaned+' ':'')+`${r.moved} songs were sorted into a folder for each artist inside ${base}.`;drawSort();WG.openFolder(base)}
 
 function showUpd(u){if(!u)return;$('ver').textContent='Version '+u.version;$('ver').className='chip'+(u.state==='latest'?' ok':'');
 const t={checking:'Checking for updates…',latest:'You have the newest version.',ready:`Version ${u.next} is ready. Restart WAVEGRAB to use it.`,installer:`Version ${u.next} needs the new installer once. Ask for it in the chat.`,error:'Could not check for updates right now. It will try again later.'}[u.state];if(t)$('verT').textContent=t;
