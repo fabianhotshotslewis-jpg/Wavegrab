@@ -1,14 +1,16 @@
 {
   "name": "wavegrab",
   "productName": "WAVEGRAB",
-  "version": "1.4.4",
-  "description": "Download DJ mixes and audio from SoundCloud and other sites",
+  "version": "1.5.0",
+  "description": "SELECTA: download, convert, sort and clean-edit music",
   "author": "Fabian Lewis",
   "main": "boot.js",
   "build": {
     "appId": "com.fabianlewis.wavegrab",
     "productName": "WAVEGRAB",
     "files": [
+      "clean-ui.js",
+      "clean.js",
       "sorter-worker.js",
       "updater.js",
       "boot.js",

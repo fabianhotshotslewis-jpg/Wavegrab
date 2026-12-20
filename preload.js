@@ -9,5 +9,8 @@ contextBridge.exposeInMainWorld('WG', {
   sortRemove: (f) => ipcRenderer.invoke('sort-remove', f), sortArrange: (songs, base) => ipcRenderer.invoke('sort-arrange', { songs, base }),
   updateInfo: () => ipcRenderer.invoke('update-info'), updateCheck: () => ipcRenderer.invoke('update-check'), updateRestart: () => ipcRenderer.invoke('update-restart'),
   artClean: (f) => ipcRenderer.invoke('art-clean', f),
+  cleanStatus: () => ipcRenderer.invoke('clean-status'), cleanDefaults: () => ipcRenderer.invoke('clean-defaults'), cleanSetup: (m) => ipcRenderer.invoke('clean-setup', m),
+  cleanPick: () => ipcRenderer.invoke('clean-pick'), cleanScan: (j) => ipcRenderer.invoke('clean-scan', j), cleanFlag: (o) => ipcRenderer.invoke('clean-flag', o),
+  cleanLoad: (f) => ipcRenderer.invoke('clean-load', f), cleanPreview: (o) => ipcRenderer.invoke('clean-preview', o), cleanSave: (o) => ipcRenderer.invoke('clean-save', o), cleanCancel: (id) => ipcRenderer.invoke('clean-cancel', id),
   on: (ch, cb) => ipcRenderer.on(ch, (e, d) => cb(d)),
 });

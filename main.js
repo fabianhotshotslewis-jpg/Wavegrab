@@ -3,6 +3,8 @@ const path = require('path'); const fs = require('fs'); const { spawn } = requir
 const WIN = process.platform === 'win32';
 const splitter = require('./split');
 const sorter = require('./sorter');
+const clean = require('./clean');
+clean.init(app.getPath('userData'));
 let win = null; const jobs = new Map();
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -49,7 +51,7 @@ async function ensureEngine(send) {
 }
 
 function create() {
-  win = new BrowserWindow({ width: 980, height: 760, minWidth: 560, minHeight: 520, title: 'WAVEGRAB', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#1a0f2e',
+  win = new BrowserWindow({ width: 980, height: 760, minWidth: 560, minHeight: 520, title: 'SELECTA', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#1a0f2e',
     webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') } });
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'index.html'), process.env.WG_TEST ? { hash: 'test' } : undefined);
@@ -233,7 +235,7 @@ async function downloadJob(e, job, jobStart) {
   if (s.split !== 'off') split = await splitAll(job.id, done, metas, s, wanted);
   else if (wanted.length && !s.playlist && job.info && job.info.long) { /* long mix kept whole */ }
   const kept = split ? split.tracks : done.length;
-  try { new Notification({ title: 'WAVEGRAB', body: (job.title || 'Download') + ' · ' + (split ? split.tracks + ' tracks' : 'saved') }).show(); } catch (er) {}
+  try { new Notification({ title: 'SELECTA', body: (job.title || 'Download') + ' · ' + (split ? split.tracks + ' tracks' : 'saved') }).show(); } catch (er) {}
   return { ok: true, split, kept, skipped: skippedBefore + (split ? split.skipped : 0), partial: res.code !== 0, _dirs: [...files, ...done].map((f) => path.dirname(f)).concat(split && split.dir ? [split.dir] : []) };
 }
 const cancelled = new Set();
@@ -309,7 +311,7 @@ ipcMain.handle('convert', async (e, job) => {
     try { const pi = await splitter.probe(ffmpegPath(), src); meta = { chapters: pi.chapters, description: pi.description, title: name }; } catch (er) {}
     split = await splitAll(job.id, [out], [meta], s, genre.terms(s.genre));
   }
-  try { new Notification({ title: 'WAVEGRAB', body: 'Converted: ' + name + (split && split.tracks ? ' · ' + split.tracks + ' tracks' : '') }).show(); } catch (er) {}
+  try { new Notification({ title: 'SELECTA', body: 'Converted: ' + name + (split && split.tracks ? ' · ' + split.tracks + ' tracks' : '') }).show(); } catch (er) {}
   return { ok: true, split };
 });
 // ---------- song sorter ----------
@@ -326,7 +328,7 @@ ipcMain.handle('sort-scan', async (e, paths) => {
     w.on('message', (m) => {
       if (m.type === 'progress') { const now = Date.now(); if (now - last > 200 || m.done === m.total) { last = now; send('sort-progress', m); } }
       else if (m.type === 'done') { sortWorker = null; w.terminate(); const r = m.result || {};
-        if (r.groups) { try { new Notification({ title: 'WAVEGRAB: song check complete', body: r.groups.length ? `${r.groups.length} songs have copies. Open WAVEGRAB to review and clean up.` : `All ${r.scanned} songs are different. Nothing to remove.` }).show(); } catch (er) {} }
+        if (r.groups) { try { new Notification({ title: 'SELECTA: song check complete', body: r.groups.length ? `${r.groups.length} songs have copies. Open SELECTA to review and clean up.` : `All ${r.scanned} songs are different. Nothing to remove.` }).show(); } catch (er) {} }
         resolve(r); }
     });
     w.on('error', (er) => { sortWorker = null; resolve({ error: String(er.message || er) }); });
@@ -356,6 +358,25 @@ ipcMain.handle('sort-remove', async (e, files) => {
   return { removed, freed, failed };
 });
 ipcMain.handle('sort-arrange', async (e, { songs, base }) => ({ moved: sorter.arrange(songs.filter((x) => fs.existsSync(x.file)), base) }));
+// ---------- clean edit ----------
+ipcMain.handle('clean-status', () => clean.status());
+ipcMain.handle('clean-defaults', () => clean.DEFAULT_WORDS);
+ipcMain.handle('clean-setup', async (e, model) => { try { return { ok: true, status: await clean.ensure(model, (d) => send('clean-setup', d)) }; } catch (er) { return { ok: false, error: String(er.message || er) }; } });
+ipcMain.handle('clean-pick', async () => { const r = await dialog.showOpenDialog(win, { title: 'Choose songs to clean', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Songs', extensions: ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma'] }] }); return r.canceled ? [] : r.filePaths; });
+ipcMain.handle('clean-scan', async (e, j) => {
+  try {
+    const words = await clean.transcribe(ffmpegPath(), j.file, { model: j.model, words: j.words }, (pct, phase) => send('clean-progress', { id: j.id, pct, phase }), j.id);
+    return { ok: true, words, marks: clean.flag(words, j.words, j.skip) };
+  } catch (er) { return { ok: false, cancelled: !!er.cancelled, error: String(er.message || er) }; }
+});
+ipcMain.handle('clean-flag', (e, { words, list, skip }) => clean.flag(words || [], list, skip));
+ipcMain.handle('clean-load', async (e, file) => { try { const d = await clean.decode(ffmpegPath(), file); return { ok: true, dur: d.dur, peaks: clean.peaks(d) }; } catch (er) { return { ok: false, error: 'This song could not be opened: ' + String(er.message || er) }; } });
+ipcMain.handle('clean-preview', async (e, { file, marks }) => { try { return { ok: true, path: await clean.preview(ffmpegPath(), file, marks) }; } catch (er) { return { ok: false, error: String(er.message || er) }; } });
+ipcMain.handle('clean-save', async (e, { file, marks, folder }) => {
+  try { const out = await clean.save(ffmpegPath(), file, marks, { folder }); return { ok: true, out }; }
+  catch (er) { return { ok: false, error: String(er.message || er) }; }
+});
+ipcMain.handle('clean-cancel', (e, id) => { clean.cancel(id); return true; });
 ipcMain.handle('cancel', (e, id) => { cancelled.add(id); for (const p of [jobs.get(id), convProcs.get(id)]) if (p) { try { p.kill(); } catch (er) {} } return true; });
 
 app.whenReady().then(create);
