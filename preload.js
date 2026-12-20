@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('WG', {
   updateInfo: () => ipcRenderer.invoke('update-info'), updateCheck: () => ipcRenderer.invoke('update-check'), updateRestart: () => ipcRenderer.invoke('update-restart'),
   artClean: (f) => ipcRenderer.invoke('art-clean', f),
   cleanStatus: () => ipcRenderer.invoke('clean-status'), cleanDefaults: () => ipcRenderer.invoke('clean-defaults'), cleanSetup: (m) => ipcRenderer.invoke('clean-setup', m),
-  cleanPick: () => ipcRenderer.invoke('clean-pick'), cleanScan: (j) => ipcRenderer.invoke('clean-scan', j), cleanFlag: (o) => ipcRenderer.invoke('clean-flag', o),
+  cleanPick: () => ipcRenderer.invoke('clean-pick'), cleanScan: (j) => ipcRenderer.invoke('clean-scan', j), cleanFlag: (o) => ipcRenderer.invoke('clean-flag', o), cleanPair: (f) => ipcRenderer.invoke('clean-pair', f), cleanPickOne: () => ipcRenderer.invoke('clean-pick-one'), cleanCompare: (o) => ipcRenderer.invoke('clean-compare', o),
   cleanLoad: (f) => ipcRenderer.invoke('clean-load', f), cleanPreview: (o) => ipcRenderer.invoke('clean-preview', o), cleanSave: (o) => ipcRenderer.invoke('clean-save', o), cleanCancel: (id) => ipcRenderer.invoke('clean-cancel', id),
   on: (ch, cb) => ipcRenderer.on(ch, (e, d) => cb(d)),
 });

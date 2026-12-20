@@ -64,35 +64,68 @@ WG.on('clean-setup', (d) => { if (setup && !setup.err && d.what !== 'ready') { s
 
 // ---------- queue ----------
 let mid0 = 0; const mk = (m) => ({ id: ++mid0, s: m.s, e: m.e, word: m.word || 'word', fx: m.fx || opt('cleanFx', 'reverse-voice'), auto: !!m.auto });
-function add(paths) {
-  paths = (paths || []).filter(Boolean); if (!paths.length) return;
-  for (const f of paths) {
-    if (!/\.(mp3|wav|m4a|aac|flac|ogg|opus|wma)$/i.test(f)) continue;
+async function add(paths) {
+  paths = (paths || []).filter((f) => f && /\.(mp3|wav|m4a|aac|flac|ogg|opus|wma)$/i.test(f)); if (!paths.length) return;
+  for (const { file: f, edit } of await WG.cleanPair(paths)) {
     if (SONGS.some((s) => s.file === f && s.state !== 'saved')) continue;
-    SONGS.push({ id: ++sid, file: f, name: f.split(/[\\/]/).pop(), state: 'wait', pct: 0, words: null, marks: [] });
+    SONGS.push({ id: ++sid, file: f, edit, name: f.split(/[\\/]/).pop(), state: 'wait', pct: 0, words: null, marks: [] });
   }
   SEL.page('ce'); drawList(); pump();
 }
 async function pump() {
   if (busy) return;
-  const s = SONGS.find((x) => x.state === 'wait'); if (!s) return;
-  if (!ready()) { drawSetup(); if (!setup) $('ceSetup').scrollIntoView({ block: 'center' }); return; }
-  busy = true; s.state = 'listen'; s.pct = 0; s.phase = 'prepare'; drawList();
-  const r = await WG.cleanScan({ id: s.id, file: s.file, model: model(), words: list(), skip: skip() });
+  const s = SONGS.find((x) => x.state === 'wait' && (x.edit || ready())); 
+  if (!s) { if (SONGS.some((x) => x.state === 'wait')) { drawSetup(); if (!setup) $('ceSetup').scrollIntoView({ block: 'center' }); } return; }
+  busy = true; s.state = 'listen'; s.pct = 0; s.phase = s.edit ? 'compare' : 'prepare'; drawList();
+  await processSong(s);
   busy = false;
-  if (r.ok) {
-    s.words = r.words; s.marks = r.marks.map(mk); s.state = 'review';
-    if (opt('cleanAuto', false)) await saveSong(s, true);
-  } else if (r.cancelled) s.state = 'stop';
-  else { s.state = 'fail'; s.err = r.error; }
+  if (s.state === 'review' && opt('cleanAuto', false)) await saveSong(s, true);
   drawList(); if (cur === s) drawEd();
   pump();
+}
+/** Radio edit first (finds the exact spots), then listening (names the words, learns new ones). */
+async function processSong(s) {
+  const keep = s.marks.filter((m) => !m.auto);
+  if (s.edit) {
+    s.phase = 'compare'; drawRow(s);
+    const c = await WG.cleanCompare({ id: s.id, file: s.file, edit: s.edit });
+    if (!c.ok) { s.state = 'fail'; s.err = c.error; return; }
+    s.radio = { n: c.marks.length, match: c.match, offset: c.offset, skipped: c.skipped };
+    s.marks = keep.concat(c.marks.map(mk));
+  }
+  if (ready() && !s.words) {
+    s.phase = 'prepare'; s.pct = 0; drawRow(s);
+    const r = await WG.cleanScan({ id: s.id, file: s.file, model: model(), words: list(), skip: skip() });
+    if (r.ok) s.words = r.words;
+    else if (r.cancelled) { s.state = 'stop'; return; }
+    else if (!s.edit) { s.state = 'fail'; s.err = r.error; return; }
+  }
+  if (s.words) {
+    const auto = (await WG.cleanFlag({ words: s.words, list: list(), skip: skip() })).map(mk);
+    if (s.edit) learn(s, auto); else s.marks = keep.concat(auto);
+  }
+  s.marks.sort((a, b) => a.s - b.s); s.state = 'review';
+}
+/** Compare what the listener found with the radio edit: name each spot, count hits, and suggest new words. */
+function learn(s, auto) {
+  const over = (a, b) => a.s < b.e && a.e > b.s;
+  const radio = s.marks.filter((m) => m.auto);
+  let caught = 0; const sugg = new Set();
+  for (const m of radio) {
+    const ws = s.words.filter((w) => over(w, m));
+    if (ws.length) m.word = ws.map((w) => w.w).join(' ');
+    if (auto.some((a) => over(a, m))) caught++;
+    else for (const w of ws) { const t = w.w.toLowerCase().replace(/[^a-z']/g, ''); if (t.length >= 3) sugg.add(t); }
+  }
+  s.radio.caught = caught; s.radio.extra = auto.filter((a) => !radio.some((m) => over(a, m))).length;
+  const have = new Set(list().map((x) => x.toLowerCase()));
+  s.suggest = [...sugg].filter((w) => !have.has(w)).slice(0, 12);
 }
 WG.on('clean-progress', (d) => { const s = SONGS.find((x) => x.id === d.id); if (!s) return; s.pct = d.pct; s.phase = d.phase; drawRow(s); });
 function status(s) {
   if (s.state === 'wait') return 'Waiting its turn';
-  if (s.state === 'listen') return s.phase === 'prepare' ? 'Getting the song ready…' : `Listening for curse words <b>${Math.floor(s.pct || 0)}%</b>`;
-  if (s.state === 'review') return `<b>${s.marks.length} word${s.marks.length === 1 ? '' : 's'} marked</b> · ready to review and save`;
+  if (s.state === 'listen') return s.phase === 'compare' ? 'Comparing with the radio edit…' : s.phase === 'prepare' ? 'Getting the song ready…' : `Listening for curse words <b>${Math.floor(s.pct || 0)}%</b>`;
+  if (s.state === 'review') return `<b>${s.marks.length} word${s.marks.length === 1 ? '' : 's'} marked</b>${s.radio ? ' from the radio edit' : ''} · ready to review and save`;
   if (s.state === 'saving') return 'Saving the clean version…';
   if (s.state === 'saved') return `Saved: ${esc((s.out || '').split(/[\\/]/).pop())} · ${s.marks.length} word${s.marks.length === 1 ? '' : 's'} cleaned`;
   if (s.state === 'stop') return 'Stopped';
@@ -101,10 +134,10 @@ function status(s) {
 function rowHtml(s) {
   const pc = s.state === 'listen' ? Math.floor(s.pct || 0) + '%' : s.state === 'saved' ? '✔' : s.state === 'fail' ? '!' : s.state === 'review' ? s.marks.length : '';
   const btns = s.state === 'listen' ? `<button data-a="stop">Stop</button>` : s.state === 'wait' ? `<button data-a="rm">Remove</button>`
-    : s.state === 'review' ? `<button class="pri" data-a="save">Save clean</button><button data-a="rev">Review</button>`
+    : s.state === 'review' ? `<button class="pri" data-a="save">Save clean</button><button data-a="rev">Review</button>${s.edit ? '' : '<button data-a="radio">Add radio edit</button>'}`
     : s.state === 'saved' ? `<button data-a="show">Show</button><button data-a="rev">Review</button>`
     : s.state === 'saving' ? '' : `<button data-a="again">Try again</button><button data-a="rev">Mark by hand</button>`;
-  return `<div class="job ce${s.state === 'saved' ? ' done' : s.state === 'fail' ? ' fail' : ''}${cur === s ? ' sel' : ''}" id="ce${s.id}" data-id="${s.id}"><div class="ph0">♫</div><div class="tx"><div class="t1" title="${esc(s.file)}">${esc(s.name)}</div><div class="t2"><span>${status(s)}</span></div><div class="bar"><i style="width:${s.state === 'listen' ? s.pct || 0 : s.state === 'wait' ? 0 : 100}%"></i></div></div><div class="pct">${pc}</div><div class="acts">${btns}</div></div>`;
+  return `<div class="job ce${s.state === 'saved' ? ' done' : s.state === 'fail' ? ' fail' : ''}${cur === s ? ' sel' : ''}" id="ce${s.id}" data-id="${s.id}"><div class="ph0">♫</div><div class="tx"><div class="t1" title="${esc(s.file)}">${esc(s.name)}</div>${s.edit ? `<div class="t2" title="${esc(s.edit)}">Radio edit: ${esc(s.edit.split(/[\\/]/).pop())}</div>` : ''}<div class="t2"><span>${status(s)}</span></div><div class="bar"><i style="width:${s.state === 'listen' ? s.pct || 0 : s.state === 'wait' ? 0 : 100}%"></i></div></div><div class="pct">${pc}</div><div class="acts">${btns}</div></div>`;
 }
 function drawList() {
   $('ceList').innerHTML = SONGS.length ? SONGS.map(rowHtml).join('') : '<div class="empty">Songs you add show up here. Each one is listened to in turn, then you can review the marked words or save straight away.</div>';
@@ -120,6 +153,7 @@ $('ceList').onclick = async (e) => {
   else if (a === 'save') saveSong(s);
   else if (a === 'show') WG.showFile(s.out);
   else if (a === 'again') { s.state = 'wait'; s.err = ''; drawList(); pump(); }
+  else if (a === 'radio') { const f = await WG.cleanPickOne(); if (!f) return; s.edit = f; s.state = 'wait'; drawList(); pump(); }
   else if (a === 'rev' && s.state !== 'wait' && s.state !== 'listen') open(s);
 };
 $('ceClr').onclick = () => { SONGS = SONGS.filter((s) => s.state !== 'saved' || s === cur); drawList(); };
@@ -144,11 +178,20 @@ async function open(s) {
   const first = s.marks[0]; if (first) view.s = Math.max(0, Math.min(s.dur - view.d, first.s - 5));
   drawEd();
 }
+function radioNote(s) {
+  const r = s.radio;
+  let t = `<b>Radio edit:</b> ${r.n} edited spot${r.n === 1 ? '' : 's'} found (lined up ${Math.abs(r.offset).toFixed(2)} s apart, ${r.match}% the same).`;
+  if (r.caught != null) t += ` Listening alone would have caught ${r.caught} of them${r.extra ? `, plus ${r.extra} it marked that the radio edit left in` : ''}.`;
+  if (r.skipped) t += ` ${r.skipped} long stretch${r.skipped === 1 ? '' : 'es'} didn't line up (a different intro or re-recorded part) and ${r.skipped === 1 ? 'was' : 'were'} left alone.`;
+  const sg = (s.suggest || []).length ? `<div class="sugg">Words heard at edited spots that aren't on your list: ${s.suggest.map((w) => `<button data-add="${esc(w)}">+ ${esc(w)}</button>`).join('')}</div>` : '';
+  return `<div class="note info" style="margin:0 0 12px">${t}${sg}</div>`;
+}
 function edHtml(s) {
   const opts = (v) => Object.entries(FXN).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('');
   const rows = s.marks.length ? s.marks.map((m) => `<tr data-m="${m.id}"${m.id === selMark ? ' class="sel"' : ''}><td><input data-k="word" value="${esc(m.word)}" aria-label="Word"></td><td class="t">${fmt(m.s)}–${fmt(m.e)}</td><td><select data-k="fx" aria-label="Clean with">${opts(m.fx)}</select></td><td><span class="acts"><button data-a="hear">Hear</button><button data-a="del" aria-label="Remove mark">✕</button></span></td></tr>`).join('')
     : '<tr><td colspan="4" class="hint" style="padding:12px 6px">No words marked. Drag across the waveform where you hear one, or double-click a word below.</td></tr>';
   return `<div class="ed-top"><h2>${esc(s.name)}</h2><button id="edClose">Close</button></div>
+${s.radio ? radioNote(s) : ''}
 <div class="trans"><button class="pri" id="edPlay">Play</button><div class="tg"><button data-l="orig" class="${mode === 'orig' ? 'on' : ''}">Original</button><button data-l="clean" class="${mode === 'clean' ? 'on' : ''}">Clean</button></div>
 <span class="time" id="edTime">0:00.0 / ${fmt(s.dur)}</span><button id="edMark" title="Shortcut: M">Mark here</button><button id="edUndo">Undo</button></div>
 <div class="wavebox" id="edWave"><canvas id="edCv"></canvas></div>
@@ -180,6 +223,10 @@ function bindEd() {
   $('edPos').oninput = (e) => { view.s = (cur.dur - view.d) * e.target.value / 1000; draw(); };
   $('edSave').onclick = () => saveSong(cur);
   if ($('edShow')) $('edShow').onclick = () => WG.showFile(cur.out);
+  document.querySelectorAll('#ceEd .sugg button').forEach((b) => b.onclick = () => {
+    const w = b.dataset.add; if (!list().map((x) => x.toLowerCase()).includes(w)) { $('ceWords').value = ($('ceWords').value.trim() + '\n' + w).trim(); setOpt('cleanWords', list()); }
+    cur.suggest = cur.suggest.filter((x) => x !== w); b.remove(); $('ceWordsMsg').textContent = `Added "${w}" to your words.`;
+  });
   const wd = $('edWords');
   if (wd) {
     wd.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const w = cur.words[+b.dataset.i]; center(w.s); play(Math.max(0, w.s - 1), w.e + 1); };

@@ -290,6 +290,91 @@ async function save(ff, file, marks, o = {}) {
   return out;
 }
 
+
+// ---------- compare with an official radio edit ----------
+async function voiceTrack(ff, file, rate) {
+  const r = await ffmpegRun(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-vn', '-af', 'aformat=channel_layouts=stereo,pan=mono|c0=0.5*c0+0.5*c1,highpass=f=180,lowpass=f=6500', '-ac', '1', '-ar', String(rate), '-f', 'f32le', 'pipe:1']);
+  const n = Math.floor(r.out.length / 4); return new Float32Array(r.out.buffer.slice(r.out.byteOffset, r.out.byteOffset + n * 4));
+}
+/** Line the radio edit up with the song and find where the two differ: those are the edited words.
+ *  Returns marks on the song's timeline, how far the edit is shifted, and how well the two matched. */
+async function compare(ff, file, edit, onPct) {
+  const RATE = 16000, FR = 320;   // 20 ms frames
+  onPct(5); const a = await voiceTrack(ff, file, RATE);
+  onPct(25); const b = await voiceTrack(ff, edit, RATE);
+  onPct(45);
+  // 1. rough line-up from where sounds start (works even if one version has a longer intro)
+  const env = (x) => { const n = Math.floor(x.length / FR), e = new Float32Array(n); let prev = 0; for (let k = 0; k < n; k++) { let s = 0; for (let i = k * FR; i < (k + 1) * FR; i++) s += x[i] * x[i]; const l = Math.log(Math.sqrt(s / FR) + 1e-4); e[k] = Math.max(0, l - prev); prev = l; } return e; };
+  const ea = env(a), eb = env(b), maxLag = Math.min(1500, Math.max(ea.length, eb.length));   // up to 30 s apart
+  let bestLag = 0, best = -1;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    let s = 0; const i0 = Math.max(0, -lag), i1 = Math.min(ea.length, eb.length - lag);
+    for (let i = i0; i < i1; i++) s += ea[i] * eb[i + lag];
+    if (s > best) { best = s; bestLag = lag; }
+  }
+  onPct(65);
+  // 2. exact line-up to the sample, using a few loud stretches
+  const loud = []; for (let k = 0; k + 100 < ea.length; k += 100) { let s = 0; for (let i = k * FR; i < (k + 100) * FR && i < a.length; i++) s += a[i] * a[i]; loud.push([s, k]); }
+  loud.sort((x, y) => y[0] - x[0]);
+  const lags = [];
+  for (const [, k] of loud.slice(0, 5)) {
+    const s0 = k * FR, len = RATE * 2; let bl = 0, bc = -Infinity;
+    for (let d = bestLag * FR - FR; d <= bestLag * FR + FR; d++) {
+      let c = 0; const o = s0 + d; if (o < 0 || o + len > b.length || s0 + len > a.length) continue;
+      for (let i = 0; i < len; i += 2) c += a[s0 + i] * b[o + i];
+      if (c > bc) { bc = c; bl = d; }
+    }
+    lags.push(bl);
+  }
+  lags.sort((x, y) => x - y); const lag = lags.length ? lags[Math.floor(lags.length / 2)] : bestLag * FR;
+  onPct(80);
+  // 3. frame by frame: where the voice differs
+  const nf = Math.floor(a.length / FR), corr = new Float32Array(nf), ra = new Float32Array(nf), rb = new Float32Array(nf), ok = new Uint8Array(nf);
+  for (let k = 0; k < nf; k++) {
+    const p = k * FR, q = p + lag; if (q < 0 || q + FR > b.length) continue;
+    let xx = 0, yy = 0, xy = 0; for (let i = 0; i < FR; i++) { const x = a[p + i], y = b[q + i]; xx += x * x; yy += y * y; xy += x * y; }
+    ra[k] = xx; rb[k] = yy; corr[k] = xy / (Math.sqrt(xx * yy) + 1e-12); ok[k] = 1;
+  }
+  const loudA = [...ra].filter((v, k) => ok[k] && v > 0).sort((x, y) => x - y);
+  const floor = loudA.length ? loudA[Math.floor(loudA.length * 0.5)] * 0.08 : 0;   // quieter than this is treated as silence
+  const gains = []; for (let k = 0; k < nf; k++) if (ok[k] && ra[k] > floor && corr[k] > 0.9) gains.push(rb[k] / ra[k]);
+  gains.sort((x, y) => x - y); const g = gains.length ? gains[Math.floor(gains.length / 2)] : 1;
+  const flag = new Uint8Array(nf); let voiced = 0, matched = 0;
+  for (let k = 0; k < nf; k++) {
+    if (!ok[k] || ra[k] <= floor) continue; voiced++;
+    if (corr[k] > 0.8) matched++;
+    if (corr[k] < 0.55 || rb[k] / (ra[k] * g) < 0.2) flag[k] = 1;
+  }
+  const match = voiced ? matched / voiced : 0;
+  if (match < 0.45) throw new Error("These two don't sound like the same recording, so they can't be lined up. Check that the radio edit is the same version of the song.");
+  // 4. join flagged frames into words; long stretches mean the versions differ there (different intro, re-recorded line)
+  const marks = []; let skipped = 0;
+  for (let k = 0; k < nf;) {
+    if (!flag[k]) { k++; continue; }
+    let e = k; while (e + 1 < nf && (flag[e + 1] || (e + 7 < nf && flag.subarray(e + 1, e + 7).some(Boolean)))) e++;
+    const len = (e - k + 1) * FR / RATE;
+    if (len >= 0.08 && len <= 3) marks.push({ s: Math.max(0, k * FR / RATE - 0.04), e: (e + 1) * FR / RATE + 0.04, word: 'radio edit', auto: true, radio: true });
+    else if (len > 3) skipped++;
+    k = e + 1;
+  }
+  onPct(100);
+  return { marks, offset: lag / RATE, match: Math.round(match * 100), skipped };
+}
+/** Pair "Song.mp3" with "Song (Radio Edit).mp3" when both are added together. */
+const EDIT_RX = /[\s\-_]*[\(\[]?\s*(radio\s*edit|radio\s*version|radio|clean\s*(version|edit)?|edited)\s*[\)\]]?/i;
+function pairUp(files) {
+  const base = (f) => path.basename(f, path.extname(f)).replace(EDIT_RX, '').replace(/[\(\[]\s*(dirty|explicit|original|raw)\s*[\)\]]/i, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const isEdit = (f) => EDIT_RX.test(path.basename(f, path.extname(f)));
+  const songs = [], used = new Set();
+  for (const f of files) if (!isEdit(f)) {
+    const ed = files.find((x) => x !== f && !used.has(x) && isEdit(x) && base(x) === base(f));
+    if (ed) used.add(ed);
+    songs.push({ file: f, edit: ed || null });
+  }
+  for (const f of files) if (isEdit(f) && !used.has(f)) songs.push({ file: f, edit: null });
+  return songs;
+}
+
 // ---------- listening ----------
 const procs = new Map();
 /** Listen to a song and return its words with times. */
@@ -339,4 +424,4 @@ function parseWords(j) {
 }
 function cancel(id) { const p = procs.get(id); if (p) { try { p.kill(); } catch (e) {} } }
 
-module.exports = { init, status, ensure, transcribe, parseWords, flag, decode, peaks, preview, save, cancel, unzip, sound, DEFAULT_WORDS, FX, render };
+module.exports = { compare, pairUp, init, status, ensure, transcribe, parseWords, flag, decode, peaks, preview, save, cancel, unzip, sound, DEFAULT_WORDS, FX, render };

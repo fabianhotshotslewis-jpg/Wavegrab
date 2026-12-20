@@ -1,7 +1,7 @@
 {
   "name": "wavegrab",
   "productName": "WAVEGRAB",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "SELECTA: download, convert, sort and clean-edit music",
   "author": "Fabian Lewis",
   "main": "boot.js",

@@ -369,6 +369,12 @@ ipcMain.handle('clean-scan', async (e, j) => {
     return { ok: true, words, marks: clean.flag(words, j.words, j.skip) };
   } catch (er) { return { ok: false, cancelled: !!er.cancelled, error: String(er.message || er) }; }
 });
+ipcMain.handle('clean-pair', (e, files) => clean.pairUp(files || []));
+ipcMain.handle('clean-pick-one', async () => { const r = await dialog.showOpenDialog(win, { title: 'Choose the radio edit of this song', properties: ['openFile'], filters: [{ name: 'Songs', extensions: ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma'] }] }); return r.canceled ? null : r.filePaths[0]; });
+ipcMain.handle('clean-compare', async (e, { id, file, edit }) => {
+  try { const r = await clean.compare(ffmpegPath(), file, edit, (pct) => send('clean-progress', { id, pct, phase: 'compare' })); return { ok: true, ...r }; }
+  catch (er) { return { ok: false, error: String(er.message || er) }; }
+});
 ipcMain.handle('clean-flag', (e, { words, list, skip }) => clean.flag(words || [], list, skip));
 ipcMain.handle('clean-load', async (e, file) => { try { const d = await clean.decode(ffmpegPath(), file); return { ok: true, dur: d.dur, peaks: clean.peaks(d) }; } catch (er) { return { ok: false, error: 'This song could not be opened: ' + String(er.message || er) }; } });
 ipcMain.handle('clean-preview', async (e, { file, marks }) => { try { return { ok: true, path: await clean.preview(ffmpegPath(), file, marks) }; } catch (er) { return { ok: false, error: String(er.message || er) }; } });
