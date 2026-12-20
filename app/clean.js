@@ -9,7 +9,8 @@ const MODELS = {
   standard: { file: 'ggml-base.en.bin', mb: 142 },
   better: { file: 'ggml-small.en.bin', mb: 466 },
 };
-const BIN_URL = 'https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip';
+// pinned: newer releases stopped including the Windows build; tried in order
+const BIN_URLS = ['v1.8.4', 'v1.8.0', 'v1.7.6'].map((v) => `https://github.com/ggml-org/whisper.cpp/releases/download/${v}/whisper-bin-x64.zip`);
 const MODEL_URL = (f) => 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + f;
 
 const DEFAULT_WORDS = ['*claat', '*clot', '*clart', '*klaat', '*claht', 'rass', 'raas', 'bumbo', 'bombo', 'bumba', 'bumbu', '*pussy*', 'punani', 'battyman', 'battybwoy', 'chichiman', '*fuck*', 'shit', 'bitch*', 'nigga'];
@@ -21,7 +22,7 @@ const modelPath = (m) => path.join(ROOT, 'models', (MODELS[m] || MODELS.standard
 
 function findExe(dir, depth = 0) {
   let list = []; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return null; }
-  const names = WIN ? ['whisper-cli.exe', 'main.exe'] : ['whisper-cli', 'main'];
+  const names = WIN ? ['whisper-cli.exe', 'main.exe'] : ['whisper-cli', 'main', 'whisper-cli.exe'];
   for (const n of names) { const f = list.find((x) => x.isFile() && x.name.toLowerCase() === n); if (f) return path.join(dir, f.name); }
   if (depth < 4) for (const x of list) if (x.isDirectory()) { const r = findExe(path.join(dir, x.name), depth + 1); if (r) return r; }
   return null;
@@ -80,7 +81,12 @@ async function ensure(model, onStatus) {
   if (!exePath()) {
     onStatus({ what: 'engine', pct: 0 });
     const zip = path.join(ROOT, 'whisper.zip');
-    await download(BIN_URL, zip, (pct) => onStatus({ what: 'engine', pct }));
+    let lastErr = null;
+    for (const url of BIN_URLS) {
+      try { await download(url, zip, (pct) => onStatus({ what: 'engine', pct })); lastErr = null; break; }
+      catch (e) { lastErr = e; }
+    }
+    if (lastErr) throw new Error('The listening engine could not be downloaded (' + lastErr.message + '). Check the internet connection and try again.');
     fs.rmSync(binDir(), { recursive: true, force: true });
     unzip(zip, binDir()); try { fs.unlinkSync(zip); } catch (e) {}
     if (!exePath()) throw new Error('The listening engine could not be unpacked.');
@@ -89,7 +95,8 @@ async function ensure(model, onStatus) {
   const mp = modelPath(model);
   if (!status().models[model in MODELS ? model : 'standard']) {
     onStatus({ what: 'model', pct: 0 });
-    await download(MODEL_URL((MODELS[model] || MODELS.standard).file), mp, (pct) => onStatus({ what: 'model', pct }));
+    try { await download(MODEL_URL((MODELS[model] || MODELS.standard).file), mp, (pct) => onStatus({ what: 'model', pct })); }
+    catch (e) { throw new Error('The word model could not be downloaded from Hugging Face (' + e.message + '). Check the internet connection and try again.'); }
   }
   onStatus({ what: 'ready', pct: 100 });
   return status();

@@ -1,11 +1,11 @@
 {
- "version": "1.5.0",
+ "version": "1.5.1",
  "minShell": "1.4.0",
  "files": {
   "main.js": "ece7543eb4026ff1668eef495c33079277f86cd848d91abddb6429ce266cbbf1",
   "preload.js": "799f67f456a3b5d4db886097539ffe3fe57dd2c5868af32a3b45442eec91b59f",
   "index.html": "f519de649c858aad1b60c322a7709353586fd4d257754b3fd60afbf2c7364cf6",
-  "clean.js": "031448bf2a04f6aba7983d7540e3ce436d7ae6007dc2e64a13a1c3e5211bc974",
+  "clean.js": "d838fbbbe34be2561218184717528e24c3d3d705feb99907892387ade8c55744",
   "clean-ui.js": "53ad58453bd09edf6fd0545bdee45293db243247d6cf2653b3d00067e01a0af2",
   "split.js": "72b2c0e2554293cfa037cd3baae2499e9e54e0085daa3d6e18b9e20f519f5d1c",
   "sorter.js": "2426cca72baa32e41a3b1c0bc0d000846fdfca809e884b5da09bccab24a598ed",
@@ -13,6 +13,6 @@
   "genre.js": "93e56e1162e01c45f13e0832ae541b9b89c21c8dc068bfec736844c23f278bc4",
   "updater.js": "d8978adc3b0224cd7958feec446534c125ea24f9526f644bb9b1c410ae226711",
   "icon.png": "5f982832b1d8ffe15c7bef31a0dda38aea46e223aff93d03fc86dd5aa7907e39",
-  "package.json": "1f9a7f1f86a42e8db1cb9d326e0102b2f75498e64e8a5dd0b7ab94cdfbc8d605"
+  "package.json": "2c5d0b99fd15eb15a5d968e17e33dc1cd1cfba5cf455909d8837b0cfe107d785"
  }
 }
