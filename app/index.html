@@ -188,6 +188,7 @@ footer{color:#b49bd4;font-size:12px;text-align:center;margin-top:10px}
 <div class="ph"><h1>Settings</h1><p>Your choices are remembered.</p></div>
 <section class="card">
 <div class="srow"><div class="l"><b>Save to</b><span>Where downloads and converted files go</span></div><div class="r folder"><span id="fold"></span><button id="chg">Change</button></div></div>
+<div class="srow"><div class="l"><b>Artwork</b><span>Downloads leave only the audio files: the cover art goes inside each song, and picture files are removed.</span></div><div class="r"><button id="artClean">Remove leftover pictures</button></div></div>
 <div class="srow"><div class="l"><b>When a song's genre can't be found</b><span>Used by "Only this kind of music"</span></div><div class="r seg" id="unkSeg"><button data-u="keep">Keep it</button><button data-u="skip">Skip it</button></div></div>
 <div class="srow"><div class="l"><b>WAVEGRAB</b><span id="verT">Updates itself: new versions download in the background and apply when you restart.</span></div><div class="r"><span class="chip" id="ver">…</span><button id="updChk">Check for updates</button></div></div>
 <div class="srow"><div class="l"><b>Download engine</b><span>Sites change often. Update it if a link stops working.</span></div><div class="r"><span class="chip" id="eng2">…</span><button id="upd">Update engine</button></div></div>
@@ -230,6 +231,7 @@ $('gchips').onclick=e=>{const b=e.target.closest('button');if(!b)return;const g=
 $('genre').oninput=()=>{drawChips();save()};
 $('chg').onclick=async()=>{const f=await WG.pickFolder();if(f){S.folder=f;$('fold').textContent=f;$('fold').title=f;save()}};
 $('opn').onclick=()=>WG.openFolder(S.folder);
+$('artClean').onclick=async()=>{if(!confirm(`Move every picture file (JPG, PNG, WEBP) in your music folder and the folders inside it to the Recycle Bin?\n\n${S.folder}\n\nSongs are not touched.`))return;const b=$('artClean');b.disabled=true;b.textContent='Removing…';const r=await WG.artClean(S.folder);b.disabled=false;b.textContent=r.moved?`Removed ${r.moved} picture${r.moved>1?'s':''} (${fmtB(r.freed)})`:'No pictures found'};
 $('upd').onclick=async()=>{const b=$('upd');b.disabled=true;b.textContent='Updating…';const r=await WG.updateEngine();b.disabled=false;b.textContent='Update engine';$('eng2').textContent=r.msg||'Engine updated.';const e=await WG.engine();if(e.ok){$('eng').textContent=$('eng2').textContent='Engine ready · '+e.version}};
 function msg(t,err){$('msg').textContent=t||'';$('msg').className=err?'err':''}
 

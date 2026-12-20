@@ -121,7 +121,31 @@ async function listEntries(url) {
   try { const j = JSON.parse(r.out); return (j.entries || []).map((x, i) => ({ i: i + 1, title: x.title || '', artist: x.uploader || x.channel || x.artist || '', genre: x.genre || '', tags: x.tags || [] })); } catch (e) { return []; }
 }
 
+/** Remove picture files a job left behind (cover art is kept inside the songs themselves). */
+const IMG = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
+function sweepArt(dirs, since) {
+  let n = 0;
+  for (const d of new Set(dirs.filter(Boolean))) {
+    let list = []; try { list = fs.readdirSync(d); } catch (e) { continue; }
+    for (const f of list) {
+      if (!IMG.test(f)) continue;
+      const full = path.join(d, f);
+      try { if (fs.statSync(full).mtimeMs >= since - 2000) { fs.unlinkSync(full); n++; } } catch (e) {}
+    }
+  }
+  return n;
+}
+
 ipcMain.handle('download', async (e, job) => {
+  const jobStart = Date.now();
+  const r0 = await downloadJob(e, job, jobStart);
+  const s = job.opts || {};
+  const dirs = [s.folder, ...(r0._dirs || [])];
+  sweepArt(dirs, jobStart);
+  delete r0._dirs;
+  return r0;
+});
+async function downloadJob(e, job, jobStart) {
   await ensureEngine(send);
   const s = job.opts; fs.mkdirSync(s.folder, { recursive: true });
   const ff = ffmpegPath();
@@ -162,6 +186,7 @@ ipcMain.handle('download', async (e, job) => {
     '--embed-metadata', '-N', '8', '--retries', '10', '--fragment-retries', '10', '--socket-timeout', '20'];
   if (s.playlist) args.push('--yes-playlist'); else args.push('--no-playlist');
   if (items) args.push('--playlist-items', items.join(','));
+  args.push('--no-write-playlist-metafiles');   // no playlist pictures or info files in the folder
   if (convert) args.push('--write-thumbnail', '--convert-thumbnails', 'jpg');
   else args.push('--embed-thumbnail');
   const files = [], metas = []; let pendingMeta = null, item = 0, items_n = items ? items.length : 0;
@@ -180,8 +205,9 @@ ipcMain.handle('download', async (e, job) => {
   });
   jobs.set(job.id, r.proc);
   const res = await r.done; jobs.delete(job.id);
-  if (r.proc.killed || cancelled.has(job.id)) { cancelled.delete(job.id); return { ok: false, cancelled: true }; }
-  if (res.code !== 0 && !files.length) return { ok: false, error: cleanErr(res.err) };
+  const dirsSoFar = () => files.map((f) => path.dirname(f));
+  if (r.proc.killed || cancelled.has(job.id)) { cancelled.delete(job.id); return { ok: false, cancelled: true, _dirs: dirsSoFar() }; }
+  if (res.code !== 0 && !files.length) return { ok: false, error: cleanErr(res.err), _dirs: dirsSoFar() };
 
   // convert (one pass with loudness + cover), with progress
   const done = [];
@@ -208,8 +234,8 @@ ipcMain.handle('download', async (e, job) => {
   else if (wanted.length && !s.playlist && job.info && job.info.long) { /* long mix kept whole */ }
   const kept = split ? split.tracks : done.length;
   try { new Notification({ title: 'WAVEGRAB', body: (job.title || 'Download') + ' · ' + (split ? split.tracks + ' tracks' : 'saved') }).show(); } catch (er) {}
-  return { ok: true, split, kept, skipped: skippedBefore + (split ? split.skipped : 0), partial: res.code !== 0 };
-});
+  return { ok: true, split, kept, skipped: skippedBefore + (split ? split.skipped : 0), partial: res.code !== 0, _dirs: [...files, ...done].map((f) => path.dirname(f)).concat(split && split.dir ? [split.dir] : []) };
+}
 const cancelled = new Set();
 
 /** Split each saved file into its tracks when a tracklist, chapters (or silent gaps, if chosen) are found.
@@ -307,6 +333,20 @@ ipcMain.handle('sort-scan', async (e, paths) => {
   });
 });
 ipcMain.handle('sort-cancel', () => { sortCancel = true; if (sortWorker) sortWorker.postMessage('cancel'); return true; });
+ipcMain.handle('art-clean', async (e, folder) => {
+  // move picture files in the music folder (and folders inside it) to the Recycle Bin
+  let moved = 0, freed = 0;
+  const walk = async (d, depth) => {
+    let list = []; try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (er) { return; }
+    for (const x of list) {
+      const full = path.join(d, x.name);
+      if (x.isDirectory()) { if (depth < 8 && !x.name.startsWith('.')) await walk(full, depth + 1); }
+      else if (IMG.test(x.name)) { let sz = 0; try { sz = fs.statSync(full).size; } catch (er) {} try { await shell.trashItem(full); moved++; freed += sz; } catch (er) {} }
+    }
+  };
+  await walk(folder, 0);
+  return { moved, freed };
+});
 ipcMain.handle('sort-remove', async (e, files) => {
   let removed = 0, freed = 0; const failed = [];
   for (const f of files) {
